@@ -7,9 +7,11 @@
         response (get-in result [:ok :response])
         doc (html/html-snippet (:body response))
         ;; select all elements in "Facts & Figures" tables
-        facts-figures-labels (map #(mcn-util/clean-keyword (apply str (:content %)))
+        facts-figures-labels (map #(mcn-util/clean-keyword (mcn-util/enlive-text (:content %)))
                                   (html/select doc [:.review__facts-and-figures__item__label]))
-        facts-figures-values (map #(apply str (:content %)) ;; TODO apply filtered-str? that parses and filters out HTML gubbins?
+        ;; Extract text only (ignore nested Enlive element maps), then normalise.
+        facts-figures-values (map #(mcn-util/normalize-display-value
+                                    (mcn-util/enlive-text (:content %)))
                                   (html/select doc [:.review__facts-and-figures__item__value]))
         ;; MCN Star Rating (separate from other facts/figures)
         mcn-star-rating-label [:mcn-rating]

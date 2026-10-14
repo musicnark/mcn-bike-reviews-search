@@ -54,20 +54,47 @@
 
 
 
+(defn enlive-text
+  "Extract plain text from Enlive node content, ignoring nested element maps
+  (e.g. :br and insurance quote links so only the facts value remains)."
+  [x]
+  (cond
+    (nil? x) ""
+    (string? x) x
+    ;; Skip nested tags entirely — do not pull link/button label text.
+    (map? x) ""
+    (sequential? x) (string/trim (apply str (map enlive-text x)))
+    :else (str x)))
+
+(defn- strip-stringified-enlive
+  "Drop stringified Enlive maps accidentally embedded via (apply str content)."
+  [s]
+  (let [idx (.indexOf ^String s "{:tag")]
+    (if (neg? idx)
+      s
+      (string/trim (subs s 0 idx)))))
+
+(defn- clean-string-value
+  [s]
+  (let [s (-> s
+              string/trim
+              strip-stringified-enlive
+              (string/replace #"(?i)<[^>]+>" "")
+              string/trim)]
+    (when-not (or (empty? s)
+                  (= s "-")
+                  (= s "—")
+                  (= s "N/A")
+                  (= s "n/a"))
+      s)))
+
 (defn normalize-display-value
-  "Trim strings, map unavailable markers like \"-\" to nil, and drop obvious HTML debris."
+  "Trim strings, map unavailable markers like \"-\" to nil, strip HTML, and
+  remove stringified Enlive debris from malformed cache/source values."
   [v]
   (cond
     (nil? v) nil
-    (string? v)
-    (let [s (string/trim v)]
-      (cond
-        (or (empty? s) (= s "-") (= s "—") (= s "N/A") (= s "n/a")) nil
-        (re-find #"(?i)<[^>]+>" s) (let [cleaned (-> s
-                                                     (string/replace #"(?i)<[^>]+>" "")
-                                                     string/trim)]
-                                     (when-not (or (empty? cleaned) (= cleaned "-")) cleaned))
-        :else s))
+    (string? v) (clean-string-value v)
     (map? v) (into {} (map (fn [[k val]] [k (normalize-display-value val)]) v))
     (vector? v) (mapv normalize-display-value v)
     (seq? v) (map normalize-display-value v)
