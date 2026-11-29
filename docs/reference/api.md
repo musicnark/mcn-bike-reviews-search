@@ -86,12 +86,7 @@ The standard error shape follows this convention:
 ```
 
 > [!NOTE]
-> Some display values reflect inconsistencies in the source dataset. While [a fix is tracked](https://github.com/musicnark/mcn-bike-reviews-search/issues/12), in the meantime users should:
-> - treat `"-"` as unavailable data
-> - trim leading and trailing whitespace from `usedPrice`
-> - treat malformed `insuranceGroup` values as unavailable
->
-> These inconsistencies primarily affect the response format, but also affect [sorting](#sorting) and [filtering](#search-filters).
+> Unavailable data from the source dataset (such as `"-"` or malformed values) is normalised to `null`.
 
 ## Endpoints
 
@@ -317,8 +312,6 @@ The supported operators are:
 
 `<` `>` `<=` `>=` `=`
 
-> [!NOTE]
-> Due to a bug tracked in [issue #12](https://github.com/musicnark/mcn-bike-reviews-search/issues/12), filtering is accurate for all numeric fields except `insuranceGroup`, where unavailable values are parsed as 'group 1'.
 
 ### Contains
 
@@ -378,7 +371,7 @@ Sort direction can be either `asc` or `desc`:
 ```
 
 > [!NOTE]
-> As mentioned in [issue #12](https://github.com/musicnark/mcn-bike-reviews-search/issues/12), unavailable `"-"` values are placed first when sorting in `asc` order, so they currently need to be skipped manually. 
+> Unavailable (`null`) values are placed last when sorting.
 
 ## Limits
 
