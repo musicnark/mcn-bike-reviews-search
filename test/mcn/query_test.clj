@@ -53,3 +53,72 @@
           results (get-in response [:ok :results])]
       (is (= 1 (get-in response [:ok :count])))
       (is (= "bike-b" (:bike-name (first results)))))))
+
+(def cache-shaped-bikes
+  {"missing" {:ok {:bike-name "missing"
+                   :used-price "-"
+                   :insurance-group "-"
+                   :seat-height "800mm"}}
+   "priced" {:ok {:bike-name "priced"
+                  :used-price "£2,500"
+                  :insurance-group "\n\t\t13 of 17{:tag :br, :attrs nil, :content nil}\n\t\t"
+                  :seat-height "780mm"}}
+   "expensive" {:ok {:bike-name "expensive"
+                     :used-price "  £9,000  "
+                     :insurance-group "3 of 17{:tag :br, :attrs nil, :content nil}"
+                     :seat-height "790mm"}}
+   "enlive-only" {:ok {:bike-name "enlive-only"
+                       :used-price "{:tag :br, :attrs nil, :content nil}"
+                       :insurance-group "{:tag :br, :attrs nil, :content nil}"
+                       :seat-height "800mm"}}})
+
+(deftest query-bikes-nulls-sort-last
+  (testing "ascending used-price places unavailable values last"
+    (let [response (query/query-bikes
+                    cache-shaped-bikes
+                    {:filter {:type "comparison"
+                              :field "seat-height"
+                              :op "<="
+                              :value 800}
+                     :sort {:field "used-price"
+                            :direction "asc"}})
+          names (mapv :bike-name (get-in response [:ok :results]))]
+      (is (= ["priced" "expensive" "missing" "enlive-only"] names))
+      (is (nil? (:used-price (last (get-in response [:ok :results])))))
+      (is (= "£2,500" (:used-price (first (get-in response [:ok :results])))))))
+
+  (testing "descending used-price still places unavailable values last"
+    (let [response (query/query-bikes
+                    cache-shaped-bikes
+                    {:filter {:type "comparison"
+                              :field "seat-height"
+                              :op "<="
+                              :value 800}
+                     :sort {:field "used-price"
+                            :direction "desc"}})
+          names (mapv :bike-name (get-in response [:ok :results]))]
+      (is (= ["expensive" "priced" "missing" "enlive-only"] names)))))
+
+(deftest query-bikes-normalises-insurance-group
+  (testing "stringified Enlive insurance values filter on the numeric group"
+    (let [response (query/query-bikes
+                    cache-shaped-bikes
+                    {:filter {:type "comparison"
+                              :field "insurance-group"
+                              :op "<"
+                              :value 10}
+                     :sort {:field "insurance-group"
+                            :direction "asc"}})
+          results (get-in response [:ok :results])]
+      (is (= ["expensive"] (mapv :bike-name results)))
+      (is (= "3 of 17" (:insurance-group (first results))))))
+
+  (testing "unavailable insurance does not match numeric comparisons"
+    (let [response (query/query-bikes
+                    cache-shaped-bikes
+                    {:filter {:type "comparison"
+                              :field "insurance-group"
+                              :op ">="
+                              :value 1}})]
+      (is (= #{"priced" "expensive"}
+             (set (map :bike-name (get-in response [:ok :results]))))))))

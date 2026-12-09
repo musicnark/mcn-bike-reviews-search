@@ -13,7 +13,19 @@
                   :seat-height "840mm"
                   :used-price "£4,000"
                   :mcn-rating "5"
-                  :url "https://example.com/bike-b"}}})
+                  :url "https://example.com/bike-b"}}
+   "missing" {:ok {:bike-name "missing"
+                   :seat-height "800mm"
+                   :used-price "-"
+                   :insurance-group "-"
+                   :mcn-rating "3"
+                   :url "https://example.com/missing"}}
+   "malformed" {:ok {:bike-name "malformed"
+                     :seat-height "770mm"
+                     :used-price "  £2,500  "
+                     :insurance-group "13 of 17{:tag :br, :attrs nil, :content nil}"
+                     :mcn-rating "4"
+                     :url "https://example.com/malformed"}}})
 
 (defn app
   ([] (api/app {:bikes test-bikes}))
@@ -68,7 +80,7 @@
       (is (= {:page 1
               :perPage 1
               :count 1
-              :total 2}
+              :total 4}
              (select-keys body [:page :perPage :count :total])))
       (is (= [{:bikeName "bike-a"
                :url "https://example.com/bike-a"}]
@@ -82,6 +94,14 @@
       (is (= 200 (:status response)))
       (is (= "bike-a" (:bikeName body)))
       (is (= "780mm" (:seatHeight body)))))
+
+  (testing "normalises unavailable and stringified Enlive fields"
+    (let [missing ((app) {:request-method :get :uri "/api/bikes/missing"})
+          malformed ((app) {:request-method :get :uri "/api/bikes/malformed"})]
+      (is (nil? (:usedPrice (parse-body missing))))
+      (is (nil? (:insuranceGroup (parse-body missing))))
+      (is (= "£2,500" (:usedPrice (parse-body malformed))))
+      (is (= "13 of 17" (:insuranceGroup (parse-body malformed))))))
 
   (testing "returns 404 for an unknown bike"
     (let [response ((app) {:request-method :get
@@ -211,7 +231,27 @@
                                             :op "contains"
                                             :value 800}})})]
       (is (= 400 (:status response)))
-      (is (= "invalid-query" (get-in (parse-body response) [:error :type]))))))
+      (is (= "invalid-query" (get-in (parse-body response) [:error :type])))))
+
+  (testing "sorts unavailable usedPrice last and cleans insuranceGroup"
+    (let [response ((app) {:request-method :post
+                           :uri "/api/bikes/search"
+                           :body (json-input-stream
+                                  {:filter {:type "comparison"
+                                            :field "seat-height"
+                                            :op "<="
+                                            :value 800}
+                                   :sort {:field "used-price"
+                                          :direction "asc"}
+                                   :limit 10})})
+          body (parse-body response)
+          names (mapv :bikeName (:results body))]
+      (is (= 200 (:status response)))
+      (is (= "malformed" (first names)))
+      (is (= "missing" (last names)))
+      (is (= "£2,500" (-> body :results first :usedPrice)))
+      (is (nil? (-> body :results last :usedPrice)))
+      (is (= "13 of 17" (-> body :results first :insuranceGroup))))))
 
 (deftest cors-test
   (let [response ((app) {:request-method :options

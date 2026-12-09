@@ -1,14 +1,17 @@
 (ns mcn.query
-  (:require [clojure.string :as string]))
+  (:require [clojure.string :as string]
+            [mcn.util :as util]))
 
 (defn parse-number [value]
   (cond
     (number? value)
     value
     (string? value)
-    (let [cleaned (string/replace value #"," "")]
-      (when-let [match (re-find #"-?\d+(\.\d+)?" cleaned)]
-        (Double/parseDouble (first match))))
+    (let [normalized (util/normalize-display-value value)]
+      (when (string? normalized)
+        (let [cleaned (string/replace normalized #"," "")]
+          (when-let [match (re-find #"-?\d+(\.\d+)?" cleaned)]
+            (Double/parseDouble (first match))))))
     :else
     nil))
 
@@ -51,19 +54,30 @@
 (defn sort-value [bike field]
   (parse-number (get bike (keyword field))))
 
-(defn sort-results [results {:keys [field direction]}]
-  (let [sorted (sort-by #(sort-value % field) results)]
-    (if (= direction "desc")
-      (reverse sorted)
-      sorted)))
+(defn sort-results
+  "Sort by numeric field. Unavailable/nil values always sort last."
+  [results {:keys [field direction]}]
+  (let [desc? (= direction "desc")
+        decorated (map (fn [bike]
+                         {:bike bike :v (sort-value bike field)})
+                       results)
+        present (filter #(some? (:v %)) decorated)
+        absent (filter #(nil? (:v %)) decorated)
+        cmp (if desc?
+              #(- (compare (:v %1) (:v %2)))
+              #(compare (:v %1) (:v %2)))]
+    (mapv :bike (concat (sort cmp present) absent))))
 
 (defn query-bikes [bikes {:keys [filter sort limit]}]
   (let [matches
         (->> bikes
              (keep (fn [[bike-id result]]
                      (when-let [bike (:ok result)]
-                       (when (matches? bike filter)
-                         (assoc bike :id bike-id)))))
+                       ;; Normalise before filter/sort so cache-shaped raw values
+                       ;; (whitespace, "-", stringified Enlive) don't skew results.
+                       (let [bike (util/normalize-display-value bike)]
+                         (when (matches? bike filter)
+                           (assoc bike :id bike-id))))))
              vec)
 
         sorted-results
@@ -79,10 +93,3 @@
     {:ok {:results limited-results
           :count (count limited-results)
           :total-matches (count matches)}}))
-
-;; TODO
-;; - place results with no value (nil) at the end, regardless of sort order
-;; - Add query validation before evaluation. For example, reject unknown :type, missing :field, unsupported :op, empty :clauses, and malformed not nodes.
-;; - Decide the public response shape for query-bikes, probably {:ok {:results [...] :count n :skipped [...]}}.
-;; - Add sorting and limits after filtering, because the API/ frontend will need them quickly.
-;; - Add data cleanup in parse-bike, separately from query logic. The messy whitespace and embedded Enlive node strings should be fixed at ingestion, not during querying.
